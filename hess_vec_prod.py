@@ -2,7 +2,6 @@ import torch
 import time
 import numpy as np
 from torch import nn
-from torch.autograd import Variable
 from scipy.sparse.linalg import LinearOperator, eigsh
 
 ################################################################################
@@ -68,7 +67,6 @@ def eval_hess_vec_prod(vec, params, net, criterion, dataloader, use_cuda=False):
     net.zero_grad() # clears grad for every parameter in the net
 
     for batch_idx, (inputs, targets) in enumerate(dataloader):
-        inputs, targets = Variable(inputs), Variable(targets)
         if use_cuda:
             inputs, targets = inputs.cuda(), targets.cuda()
 
@@ -77,9 +75,9 @@ def eval_hess_vec_prod(vec, params, net, criterion, dataloader, use_cuda=False):
         grad_f = torch.autograd.grad(loss, inputs=params, create_graph=True)
 
         # Compute inner product of gradient with the direction vector
-        prod = Variable(torch.zeros(1)).type(type(grad_f[0].data))
+        prod = torch.zeros(1, device=grad_f[0].device, dtype=grad_f[0].dtype)
         for (g, v) in zip(grad_f, vec):
-            prod = prod + (g * v).cpu().sum()
+            prod = prod + (g * v.to(g.device)).sum()
 
         # Compute the Hessian-vector product, H*v
         # prod.backward() computes dprod/dparams for every parameter in params and

@@ -4,9 +4,15 @@
 """
 
 import numpy as np
-import mpi4py
+
+try:
+    import mpi4py
+except ImportError:
+    mpi4py = None
 
 def setup_MPI():
+    if mpi4py is None:
+        return None
     try:
         from mpi4py import MPI
         comm = MPI.COMM_WORLD
@@ -32,7 +38,7 @@ def allreduce_max(comm, array, display_info=False):
         return array
     array = np.asarray(array, dtype='d')
     total = np.zeros_like(array)
-    float_min = np.finfo(np.float).min
+    float_min = np.finfo(np.float64).min
     total.fill(float_min)
 
     if display_info:
@@ -49,7 +55,7 @@ def allreduce_min(comm, array, display_info=False):
         return array
     array = np.asarray(array, dtype='d')
     total = np.zeros_like(array)
-    float_max = np.finfo(np.float).max
+    float_max = np.finfo(np.float64).max
     total.fill(float_max)
 
     if display_info:
@@ -67,7 +73,7 @@ def reduce_max(comm, array, display_info=False):
         return array
     array = np.asarray(array, dtype='d')
     total = np.zeros_like(array)
-    float_min = np.finfo(np.float).min
+    float_min = np.finfo(np.float64).min
     total.fill(float_min)
 
     if display_info:
@@ -84,7 +90,7 @@ def reduce_min(comm, array, display_info=False):
         return array
     array = np.asarray(array, dtype='d')
     total = np.zeros_like(array)
-    float_max = np.finfo(np.float).max
+    float_max = np.finfo(np.float64).max
     total.fill(float_max)
 
     if display_info:
@@ -102,6 +108,8 @@ def barrier(comm):
     comm.barrier()
 
 def get_mpi_info():
+    if mpi4py is None:
+        return "none"
     try:
         return mpi4py.MPI.get_vendor()
     except ImportError:
@@ -110,11 +118,11 @@ def get_mpi_info():
 def get_rank(comm):
     try:
         return comm.Get_rank()
-    except ImportError:
+    except (AttributeError, ImportError):
         return 0
 
 def get_num_procs(comm):
     try:
         return comm.Get_size()
-    except ImportError:
+    except (AttributeError, ImportError):
         return 1

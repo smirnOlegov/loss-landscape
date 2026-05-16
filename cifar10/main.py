@@ -10,7 +10,6 @@ import torch.nn.init as init
 import torch.optim as optim
 import torch.nn.functional as F
 import torch.backends.cudnn as cudnn
-from torch.autograd import Variable
 import torch.nn.parallel
 
 import model_loader
@@ -44,14 +43,13 @@ def train(trainloader, net, criterion, optimizer, use_cuda=True):
             if use_cuda:
                 inputs, targets = inputs.cuda(), targets.cuda()
             optimizer.zero_grad()
-            inputs, targets = Variable(inputs), Variable(targets)
             outputs = net(inputs)
             loss = criterion(outputs, targets)
             loss.backward()
             optimizer.step()
             train_loss += loss.item()*batch_size
-            _, predicted = torch.max(outputs.data, 1)
-            correct += predicted.eq(targets.data).cpu().sum().item()
+            _, predicted = torch.max(outputs.detach(), 1)
+            correct += predicted.eq(targets).cpu().sum().item()
 
     elif isinstance(criterion, nn.MSELoss):
         for batch_idx, (inputs, targets) in enumerate(trainloader):
@@ -63,13 +61,12 @@ def train(trainloader, net, criterion, optimizer, use_cuda=True):
             one_hot_targets = one_hot_targets.float()
             if use_cuda:
                 inputs, one_hot_targets = inputs.cuda(), one_hot_targets.cuda()
-            inputs, one_hot_targets = Variable(inputs), Variable(one_hot_targets)
-            outputs = F.softmax(net(inputs))
+            outputs = F.softmax(net(inputs), dim=1)
             loss = criterion(outputs, one_hot_targets)
             loss.backward()
             optimizer.step()
             train_loss += loss.item()*batch_size
-            _, predicted = torch.max(outputs.data, 1)
+            _, predicted = torch.max(outputs.detach(), 1)
             correct += predicted.cpu().eq(targets).cpu().sum().item()
 
     return train_loss/total, 100 - 100.*correct/total
@@ -88,12 +85,11 @@ def test(testloader, net, criterion, use_cuda=True):
 
             if use_cuda:
                 inputs, targets = inputs.cuda(), targets.cuda()
-            inputs, targets = Variable(inputs), Variable(targets)
             outputs = net(inputs)
             loss = criterion(outputs, targets)
             test_loss += loss.item()*batch_size
-            _, predicted = torch.max(outputs.data, 1)
-            correct += predicted.eq(targets.data).cpu().sum().item()
+            _, predicted = torch.max(outputs.detach(), 1)
+            correct += predicted.eq(targets).cpu().sum().item()
 
     elif isinstance(criterion, nn.MSELoss):
         for batch_idx, (inputs, targets) in enumerate(testloader):
@@ -105,11 +101,10 @@ def test(testloader, net, criterion, use_cuda=True):
             one_hot_targets = one_hot_targets.float()
             if use_cuda:
                 inputs, one_hot_targets = inputs.cuda(), one_hot_targets.cuda()
-            inputs, one_hot_targets = Variable(inputs), Variable(one_hot_targets)
-            outputs = F.softmax(net(inputs))
+            outputs = F.softmax(net(inputs), dim=1)
             loss = criterion(outputs, one_hot_targets)
             test_loss += loss.item()*batch_size
-            _, predicted = torch.max(outputs.data, 1)
+            _, predicted = torch.max(outputs.detach(), 1)
             correct += predicted.cpu().eq(targets).cpu().sum().item()
 
     return test_loss/total, 100 - 100.*correct/total
