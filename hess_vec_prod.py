@@ -88,6 +88,60 @@ def eval_hess_vec_prod(vec, params, net, criterion, dataloader, use_cuda=False):
 ################################################################################
 #                  For computing Eigenvalues of Hessian
 ################################################################################
+def hessian_linear_operator(evaluator, verbose=False, rank=0):
+    """Build a scipy LinearOperator for evaluator.hvp."""
+    params = evaluator.parameters()
+    n_params = sum(p.numel() for p in params)
+
+    def matvec(vec):
+        matvec.count += 1
+        start_time = time.time()
+        product = evaluator.hvp(vec)
+        prod_time = time.time() - start_time
+        if verbose and rank == 0:
+            print("   Iter: %d  time: %f" % (matvec.count, prod_time))
+        return product
+
+    matvec.count = 0
+    return LinearOperator((n_params, n_params), matvec=matvec), matvec
+
+
+def top_k_hessian_eigs(evaluator, k=1, which="LA", tol=1e-2, verbose=False, rank=0):
+    """Compute top-k Hessian eigenpairs through evaluator.hvp."""
+    operator, matvec = hessian_linear_operator(evaluator, verbose=verbose, rank=rank)
+    eigvals, eigvecs = eigsh(operator, k=k, which=which, tol=tol)
+    return eigvals, eigvecs, matvec.count
+
+
+def min_max_hessian_eigs_from_evaluator(evaluator, rank=0, verbose=False):
+    """Compute largest and smallest Hessian eigenvalues from a LossEvaluator."""
+    if verbose and rank == 0:
+        print("Rank %d: computing max eigenvalue" % rank)
+
+    max_vals, _, max_calls = top_k_hessian_eigs(
+        evaluator, k=1, which="LA", tol=1e-2, verbose=verbose, rank=rank
+    )
+    maxeig = max_vals[0]
+
+    operator, matvec = hessian_linear_operator(evaluator, verbose=verbose, rank=rank)
+    shift = maxeig * 0.51
+
+    def shifted_hess_vec_prod(vec):
+        return operator.matvec(vec) - shift * vec
+
+    if verbose and rank == 0:
+        print("Rank %d: Computing shifted eigenvalue" % rank)
+
+    shifted = LinearOperator(operator.shape, matvec=shifted_hess_vec_prod)
+    eigvals, _ = eigsh(shifted, k=1, tol=1e-2)
+    mineig = (eigvals + shift)[0]
+
+    if maxeig <= 0 and mineig > 0:
+        maxeig, mineig = mineig, maxeig
+
+    return maxeig, mineig, max_calls + matvec.count
+
+
 def min_max_hessian_eigs(net, dataloader, criterion, rank=0, use_cuda=False, verbose=False):
     """
         Compute the largest and the smallest eigenvalues of the Hessian marix.
@@ -106,41 +160,8 @@ def min_max_hessian_eigs(net, dataloader, criterion, rank=0, use_cuda=False, ver
             hess_vec_prod.count: number of iterations for calculating max and min eigenvalues
     """
 
-    params = [p for p in net.parameters() if len(p.size()) > 1]
-    N = sum(p.numel() for p in params)
+    from loss_landscape.core import LossEvaluator
 
-    def hess_vec_prod(vec):
-        hess_vec_prod.count += 1  # simulates a static variable
-        vec = npvec_to_tensorlist(vec, params)
-        start_time = time.time()
-        eval_hess_vec_prod(vec, params, net, criterion, dataloader, use_cuda)
-        prod_time = time.time() - start_time
-        if verbose and rank == 0: print("   Iter: %d  time: %f" % (hess_vec_prod.count, prod_time))
-        return gradtensor_to_npvec(net)
-
-    hess_vec_prod.count = 0
-    if verbose and rank == 0: print("Rank %d: computing max eigenvalue" % rank)
-
-    A = LinearOperator((N, N), matvec=hess_vec_prod)
-    eigvals, eigvecs = eigsh(A, k=1, tol=1e-2)
-    maxeig = eigvals[0]
-    if verbose and rank == 0: print('max eigenvalue = %f' % maxeig)
-
-    # If the largest eigenvalue is positive, shift matrix so that any negative eigenvalue is now the largest
-    # We assume the smallest eigenvalue is zero or less, and so this shift is more than what we need
-    shift = maxeig*.51
-    def shifted_hess_vec_prod(vec):
-        return hess_vec_prod(vec) - shift*vec
-
-    if verbose and rank == 0: print("Rank %d: Computing shifted eigenvalue" % rank)
-
-    A = LinearOperator((N, N), matvec=shifted_hess_vec_prod)
-    eigvals, eigvecs = eigsh(A, k=1, tol=1e-2)
-    eigvals = eigvals + shift
-    mineig = eigvals[0]
-    if verbose and rank == 0: print('min eigenvalue = ' + str(mineig))
-
-    if maxeig <= 0 and mineig > 0:
-        maxeig, mineig = mineig, maxeig
-
-    return maxeig, mineig, hess_vec_prod.count
+    device = "cuda" if use_cuda else "cpu"
+    evaluator = LossEvaluator(net, dataloader, criterion, device=device)
+    return min_max_hessian_eigs_from_evaluator(evaluator, rank=rank, verbose=verbose)
