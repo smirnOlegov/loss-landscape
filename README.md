@@ -10,6 +10,22 @@ Given a network architecture and its pre-trained parameters, this tool calculate
 The calculation can be done in parallel with multiple GPUs per node, and multiple nodes.
 The random direction(s) and loss surface values are stored in HDF5 (`.h5`) files after they are produced.
 
+## Programmatic API
+
+The modernized API exposes a `LossEvaluator` for loss, gradient, Hessian-vector
+product, and Hessian eigensolver workflows:
+
+```python
+from loss_landscape import LossEvaluator
+import hess_vec_prod
+
+evaluator = LossEvaluator(model, loader, criterion, device="cuda")
+loss, accuracy = evaluator()
+gradient = evaluator.grad()
+hessian_vector_product = evaluator.hvp(vector)
+eigvals, eigvecs, calls = hess_vec_prod.top_k_hessian_eigs(evaluator, k=1)
+```
+
 ## Setup
 
 **Environment**: One or more multi-GPU node(s) with the following software/libraries installed:

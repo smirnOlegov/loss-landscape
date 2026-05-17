@@ -1,4 +1,6 @@
 *.pyc
+.venv-clean/
+*.egg-info/
 *.DS_Store
 *.t7
 *.pth

@@ -53,7 +53,8 @@ class LossEvaluator:
             total_samples += batch_size
             inputs = inputs.to(self.device)
             targets = targets.to(self.device)
-            loss = self.criterion(self.model(inputs), targets) * batch_size
+            loss, _ = evaluation.loss_outputs(self.model, self.criterion, inputs, targets)
+            loss = loss * batch_size
             total_loss = loss if total_loss is None else total_loss + loss
 
         if total_loss is None or total_samples == 0:

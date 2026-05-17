@@ -7,6 +7,21 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+
+def loss_outputs(net, criterion, inputs, targets):
+    outputs = net(inputs)
+    if isinstance(criterion, nn.MSELoss) and targets.dim() == 1 and outputs.dim() == 2:
+        targets = targets.to(outputs.device)
+        one_hot_targets = torch.zeros(
+            targets.size(0), outputs.size(1), device=outputs.device, dtype=outputs.dtype
+        )
+        one_hot_targets.scatter_(1, targets.view(-1, 1), 1.0)
+        outputs = F.softmax(outputs, dim=1)
+        return criterion(outputs, one_hot_targets), outputs
+
+    return criterion(outputs, targets), outputs
+
+
 def eval_loss(net, criterion, loader, use_cuda=False):
     """
     Evaluate the loss value for a given 'net' on the dataset provided by the loader.
@@ -35,8 +50,7 @@ def eval_loss(net, criterion, loader, use_cuda=False):
                 total += batch_size
                 if use_cuda:
                     inputs, targets = inputs.cuda(), targets.cuda()
-                outputs = net(inputs)
-                loss = criterion(outputs, targets)
+                loss, outputs = loss_outputs(net, criterion, inputs, targets)
                 total_loss += loss.item()*batch_size
                 _, predicted = torch.max(outputs.detach(), 1)
                 correct += predicted.eq(targets).sum().item()
@@ -45,18 +59,13 @@ def eval_loss(net, criterion, loader, use_cuda=False):
             for batch_idx, (inputs, targets) in enumerate(loader):
                 batch_size = inputs.size(0)
                 total += batch_size
-                inputs = Variable(inputs)
 
-                one_hot_targets = torch.FloatTensor(batch_size, 10).zero_()
-                one_hot_targets = one_hot_targets.scatter_(1, targets.view(batch_size, 1), 1.0)
-                one_hot_targets = one_hot_targets.float()
                 if use_cuda:
-                    inputs, one_hot_targets = inputs.cuda(), one_hot_targets.cuda()
+                    inputs = inputs.cuda()
                     targets = targets.cuda()
-                outputs = F.softmax(net(inputs), dim=1)
-                loss = criterion(outputs, one_hot_targets)
+                loss, outputs = loss_outputs(net, criterion, inputs, targets)
                 total_loss += loss.item()*batch_size
                 _, predicted = torch.max(outputs.detach(), 1)
-                correct += predicted.cpu().eq(targets).sum().item()
+                correct += predicted.eq(targets).sum().item()
 
     return total_loss/total, 100.*correct/total

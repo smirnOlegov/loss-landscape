@@ -4,6 +4,8 @@ import numpy as np
 from torch import nn
 from scipy.sparse.linalg import LinearOperator, eigsh
 
+import evaluation
+
 ################################################################################
 #                              Supporting Functions
 ################################################################################
@@ -65,13 +67,17 @@ def eval_hess_vec_prod(vec, params, net, criterion, dataloader, use_cuda=False):
 
     net.eval()
     net.zero_grad() # clears grad for every parameter in the net
+    total_samples = sum(inputs.size(0) for inputs, _ in dataloader)
+    if total_samples == 0:
+        raise ValueError("dataloader produced no batches")
 
     for batch_idx, (inputs, targets) in enumerate(dataloader):
+        batch_size = inputs.size(0)
         if use_cuda:
             inputs, targets = inputs.cuda(), targets.cuda()
 
-        outputs = net(inputs)
-        loss = criterion(outputs, targets)
+        loss, _ = evaluation.loss_outputs(net, criterion, inputs, targets)
+        loss = loss * batch_size / total_samples
         grad_f = torch.autograd.grad(loss, inputs=params, create_graph=True)
 
         # Compute inner product of gradient with the direction vector
