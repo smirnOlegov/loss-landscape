@@ -76,6 +76,56 @@ class Quadratic2D:
         )
 
 
+@dataclass
+class QuadraticFull:
+    offset: float
+    theta_star: np.ndarray
+    eigvals: np.ndarray
+    eigvecs: np.ndarray
+
+    @classmethod
+    def fit(cls, evaluator, k=20, tol=1e-6):
+        offset, _ = evaluator()
+        params = evaluator.parameters()
+        theta_star = np.concatenate(
+            [p.detach().cpu().numpy().ravel() for p in params]
+        ).astype(float)
+        n_params = theta_star.size
+        k = min(k, n_params)
+        if n_params == 0:
+            raise ValueError("evaluator has no parameters")
+
+        if k >= n_params:
+            hessian = np.column_stack(
+                [
+                    np.asarray(evaluator.hvp(np.eye(n_params)[idx]), dtype=float)
+                    for idx in range(n_params)
+                ]
+            )
+            eigvals, eigvecs = np.linalg.eigh(0.5 * (hessian + hessian.T))
+        else:
+            import hess_vec_prod
+
+            eigvals, eigvecs, _ = hess_vec_prod.top_k_hessian_eigs(
+                evaluator, k=k, which="LA", tol=tol
+            )
+
+        clipped = np.clip(np.asarray(eigvals, dtype=float), 0.0, None)
+        keep = clipped > 0.0
+        return cls(
+            offset=float(offset),
+            theta_star=theta_star,
+            eigvals=clipped[keep],
+            eigvecs=np.asarray(eigvecs, dtype=float)[:, keep],
+        )
+
+    def eval(self, theta):
+        theta = np.asarray(theta, dtype=float).ravel()
+        delta = theta - self.theta_star
+        projections = self.eigvecs.T @ delta
+        return float(self.offset + 0.5 * np.sum(self.eigvals * projections**2))
+
+
 def l2_grid(values, approximation, dx=1.0, dy=1.0, mask=None):
     values = np.asarray(values, dtype=float)
     approximation = np.asarray(approximation, dtype=float)
@@ -93,3 +143,48 @@ def l2_grid(values, approximation, dx=1.0, dy=1.0, mask=None):
         "linf": float(np.max(np.abs(diff))) if diff.size else 0.0,
         "rmse": float(np.sqrt(np.mean(diff**2))) if diff.size else 0.0,
     }
+
+
+def l2_montecarlo(evaluator, quadratic, samples):
+    samples = np.asarray(samples, dtype=float)
+    baseline = _parameter_vector(evaluator)
+    losses = []
+    approximations = []
+    for sample in samples:
+        _set_parameter_vector(evaluator, sample)
+        loss, _ = evaluator()
+        losses.append(loss)
+        approximations.append(quadratic.eval(sample))
+    _set_parameter_vector(evaluator, baseline)
+
+    losses = np.asarray(losses, dtype=float)
+    approximations = np.asarray(approximations, dtype=float)
+    diff = losses - approximations
+    rmse = float(np.sqrt(np.mean(diff**2))) if diff.size else 0.0
+    denom = float(np.sqrt(np.mean(losses**2))) if losses.size else 0.0
+    return {
+        "rmse": rmse,
+        "relative_rmse": 0.0 if denom == 0.0 else rmse / denom,
+        "linf": float(np.max(np.abs(diff))) if diff.size else 0.0,
+    }
+
+
+def _parameter_vector(evaluator):
+    return np.concatenate(
+        [p.detach().cpu().numpy().ravel() for p in evaluator.parameters()]
+    ).astype(float)
+
+
+def _set_parameter_vector(evaluator, vector):
+    import torch
+
+    vector = np.asarray(vector, dtype=float).ravel()
+    loc = 0
+    with torch.no_grad():
+        for param in evaluator.parameters():
+            numel = param.numel()
+            chunk = torch.from_numpy(vector[loc : loc + numel]).view(param.shape).type_as(param)
+            param.copy_(chunk.to(param.device))
+            loc += numel
+    if loc != vector.size:
+        raise ValueError("sample vector size does not match evaluator parameters")
