@@ -15,7 +15,6 @@ import numpy as np
 import torchvision
 import torch.nn as nn
 import dataloader
-import evaluation
 import projection as proj
 import net_plotter
 import plot_2D
@@ -23,6 +22,13 @@ import plot_1D
 import model_loader
 import scheduler
 import mpi4pytorch as mpi
+from loss_landscape import LossEvaluator
+
+
+def get_criterion(loss_name):
+    if loss_name == 'mse':
+        return nn.MSELoss()
+    return nn.CrossEntropyLoss()
 
 def name_surface_file(args, dir_file):
     # skip if surf_file is specified in args
@@ -101,24 +107,23 @@ def crunch(surf_file, net, w, s, d, dataloader, loss_key, acc_key, comm, rank, a
     start_time = time.time()
     total_sync = 0.0
 
-    criterion = nn.CrossEntropyLoss()
-    if args.loss_name == 'mse':
-        criterion = nn.MSELoss()
+    criterion = get_criterion(args.loss_name)
+    device = "cuda" if args.cuda else "cpu"
+    evaluator = LossEvaluator(net, dataloader, criterion, device=device)
 
     # Loop over all uncalculated loss values
     for count, ind in enumerate(inds):
         # Get the coordinates of the loss value being calculated
         coord = coords[count]
 
-        # Load the weights corresponding to those coordinates into the net
-        if args.dir_type == 'weights':
-            net_plotter.set_weights(net.module if args.ngpu > 1 else net, w, d, coord)
-        elif args.dir_type == 'states':
-            net_plotter.set_states(net.module if args.ngpu > 1 else net, s, d, coord)
-
         # Record the time to compute the loss value
         loss_start = time.time()
-        loss, acc = evaluation.eval_loss(net, criterion, dataloader, args.cuda)
+        if args.dir_type == 'weights':
+            loss, acc = evaluator(coord, weights=w, directions=d)
+        elif args.dir_type == 'states':
+            loss, acc = evaluator(coord, states=s, directions=d)
+        else:
+            raise ValueError("unknown direction type: %s" % args.dir_type)
         loss_compute_time = time.time() - loss_start
 
         # Record the result in the local array

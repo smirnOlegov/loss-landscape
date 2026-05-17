@@ -17,6 +17,8 @@ product, and Hessian eigensolver workflows:
 
 ```python
 from loss_landscape import LossEvaluator
+from loss_landscape.quadratic import Quadratic2D, l2_grid
+from loss_landscape.metrics.asam import compute_asam_sharpness
 import hess_vec_prod
 
 evaluator = LossEvaluator(model, loader, criterion, device="cuda")
@@ -24,6 +26,11 @@ loss, accuracy = evaluator()
 gradient = evaluator.grad()
 hessian_vector_product = evaluator.hvp(vector)
 eigvals, eigvecs, calls = hess_vec_prod.top_k_hessian_eigs(evaluator, k=1)
+
+sharpness = compute_asam_sharpness(evaluator, rho=0.5)
+quadratic = Quadratic2D.fit_from_autodiff(evaluator, delta, eta).to_psd()
+quadratic_grid = quadratic.eval(alpha_grid, beta_grid)
+error_metrics = l2_grid(loss_grid, quadratic_grid, dx, dy)
 ```
 
 ## Setup

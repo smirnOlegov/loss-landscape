@@ -1,0 +1,53 @@
+from types import SimpleNamespace
+
+import h5py
+import numpy as np
+import torch
+from torch import nn
+from torch.utils.data import DataLoader, TensorDataset
+
+import evaluation
+import net_plotter
+import plot_surface
+
+
+def test_crunch_evaluates_surface_points_through_loss_evaluator(tmp_path, monkeypatch):
+    surf_file = tmp_path / "surface.h5"
+    with h5py.File(surf_file, "w") as handle:
+        handle["xcoordinates"] = np.array([0.0])
+
+    model = nn.Linear(2, 2)
+    weights = net_plotter.get_weights(model)
+    directions = [[np.zeros_like(weight.numpy()) for weight in weights]]
+    loader = DataLoader(
+        TensorDataset(torch.tensor([[1.0, 0.0]]), torch.tensor([0])),
+        batch_size=1,
+        shuffle=False,
+    )
+    args = SimpleNamespace(loss_name="crossentropy", cuda=False, dir_type="weights", ngpu=1)
+    calls = []
+
+    class FakeLossEvaluator:
+        def __init__(self, model, loader, criterion, device):
+            calls.append((model, loader, criterion, device))
+
+        def __call__(self, *args, **kwargs):
+            return 1.25, 100.0
+
+    monkeypatch.setattr(plot_surface, "LossEvaluator", FakeLossEvaluator, raising=False)
+    monkeypatch.setattr(
+        evaluation,
+        "eval_loss",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("bypassed LossEvaluator")),
+    )
+
+    plot_surface.crunch(
+        str(surf_file), model, weights, None, directions, loader, "train_loss", "train_acc", None, 0, args
+    )
+
+    assert len(calls) == 1
+    assert isinstance(calls[0][2], nn.CrossEntropyLoss)
+    assert calls[0][3] == "cpu"
+    with h5py.File(surf_file, "r") as handle:
+        np.testing.assert_allclose(handle["train_loss"][:], np.array([1.25]))
+        np.testing.assert_allclose(handle["train_acc"][:], np.array([100.0]))
