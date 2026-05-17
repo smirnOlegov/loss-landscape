@@ -40,3 +40,38 @@ def test_legacy_model_loader_falls_back_to_registry_for_timm(monkeypatch):
         "",
         False,
     )
+
+
+def test_model_registry_applies_optional_modes(monkeypatch):
+    calls = []
+
+    monkeypatch.setattr(
+        "models.registry.timm.create_model",
+        lambda *args, **kwargs: nn.Linear(2, 2),
+    )
+    monkeypatch.setattr(
+        "models.registry.apply_lora",
+        lambda model, **kwargs: calls.append(("lora", kwargs)) or model,
+    )
+    monkeypatch.setattr(
+        "models.registry.quantize_dynamic_linear",
+        lambda model: calls.append(("quantized", {})) or model,
+    )
+    monkeypatch.setattr(
+        "models.registry.LayerCyclingWrapper",
+        lambda model, n_repeats: calls.append(("cycle", {"n_repeats": n_repeats})) or model,
+    )
+
+    load(
+        "vit_tiny_patch16_224",
+        dataset="cifar10",
+        lora={"r": 4},
+        quantized=True,
+        layer_cycle_repeats=2,
+    )
+
+    assert calls == [
+        ("lora", {"r": 4}),
+        ("quantized", {}),
+        ("cycle", {"n_repeats": 2}),
+    ]
