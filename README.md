@@ -17,7 +17,7 @@ product, and Hessian eigensolver workflows:
 
 ```python
 from loss_landscape import LossEvaluator
-from loss_landscape.quadratic import Quadratic2D, l2_grid
+from loss_landscape.quadratic import Quadratic2D, analyze_surface_file, l2_grid
 from loss_landscape.metrics.asam import compute_asam_sharpness
 import hess_vec_prod
 
@@ -31,6 +31,7 @@ sharpness = compute_asam_sharpness(evaluator, rho=0.5)
 quadratic = Quadratic2D.fit_from_autodiff(evaluator, delta, eta).to_psd()
 quadratic_grid = quadratic.eval(alpha_grid, beta_grid)
 error_metrics = l2_grid(loss_grid, quadratic_grid, dx, dy)
+surface_metrics = analyze_surface_file("surface.h5")
 ```
 
 ## Setup

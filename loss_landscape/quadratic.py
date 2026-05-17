@@ -145,6 +145,34 @@ def l2_grid(values, approximation, dx=1.0, dy=1.0, mask=None):
     }
 
 
+def analyze_surface_file(path, loss_key="train_loss"):
+    import h5py
+
+    with h5py.File(path, "r+") as handle:
+        x = handle["xcoordinates"][:]
+        y = handle["ycoordinates"][:] if "ycoordinates" in handle else np.array([0.0])
+        loss_grid = handle[loss_key][:]
+        x_grid, y_grid = np.meshgrid(x, y, indexing="ij")
+        if loss_grid.ndim == 1:
+            loss_grid = loss_grid[:, None]
+
+        quadratic = Quadratic2D.fit_from_grid(x_grid, y_grid, loss_grid).to_psd()
+        q_grid = quadratic.eval(x_grid, y_grid)
+        residual = loss_grid - q_grid
+        metrics = l2_grid(
+            loss_grid,
+            q_grid,
+            dx=_coordinate_spacing(x),
+            dy=_coordinate_spacing(y),
+        )
+
+        _replace_dataset(handle, "Q_grid", q_grid)
+        _replace_dataset(handle, "L_minus_Q", residual)
+        for key, value in metrics.items():
+            handle.attrs["quadratic_" + key] = value
+        return metrics
+
+
 def l2_montecarlo(evaluator, quadratic, samples):
     samples = np.asarray(samples, dtype=float)
     baseline = _parameter_vector(evaluator)
@@ -167,6 +195,19 @@ def l2_montecarlo(evaluator, quadratic, samples):
         "relative_rmse": 0.0 if denom == 0.0 else rmse / denom,
         "linf": float(np.max(np.abs(diff))) if diff.size else 0.0,
     }
+
+
+def _coordinate_spacing(values):
+    values = np.asarray(values, dtype=float)
+    if values.size < 2:
+        return 1.0
+    return float(np.mean(np.diff(values)))
+
+
+def _replace_dataset(handle, name, values):
+    if name in handle:
+        del handle[name]
+    handle[name] = values
 
 
 def _parameter_vector(evaluator):

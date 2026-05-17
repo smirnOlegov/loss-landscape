@@ -1,11 +1,18 @@
 import numpy as np
 import torch
+import h5py
 from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
 import loss_landscape
 from loss_landscape.core import LossEvaluator
-from loss_landscape.quadratic import Quadratic2D, QuadraticFull, l2_grid, l2_montecarlo
+from loss_landscape.quadratic import (
+    Quadratic2D,
+    QuadraticFull,
+    analyze_surface_file,
+    l2_grid,
+    l2_montecarlo,
+)
 
 
 def test_quadratic_api_is_exported_from_top_level_package():
@@ -98,3 +105,23 @@ def test_l2_montecarlo_is_zero_for_exact_full_quadratic_samples():
 
     assert metrics["rmse"] < 1e-6
     assert metrics["relative_rmse"] < 1e-6
+
+
+def test_analyze_surface_file_writes_quadratic_outputs(tmp_path):
+    path = tmp_path / "surface.h5"
+    x = np.linspace(-1.0, 1.0, 5)
+    y = np.linspace(-1.0, 1.0, 5)
+    X, Y = np.meshgrid(x, y, indexing="ij")
+    Z = 1.0 + X**2 + Y**2
+    with h5py.File(path, "w") as handle:
+        handle["xcoordinates"] = x
+        handle["ycoordinates"] = y
+        handle["train_loss"] = Z
+
+    metrics = analyze_surface_file(str(path), loss_key="train_loss")
+
+    assert metrics["l2"] < 1e-10
+    with h5py.File(path, "r") as handle:
+        np.testing.assert_allclose(handle["Q_grid"][:], Z, atol=1e-10)
+        np.testing.assert_allclose(handle["L_minus_Q"][:], np.zeros_like(Z), atol=1e-10)
+        assert handle.attrs["quadratic_l2"] < 1e-10
