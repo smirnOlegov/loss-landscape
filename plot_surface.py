@@ -68,6 +68,19 @@ def run_post_analysis(surf_file, net, dataloader, args, rank=0):
         )
         print("ASAM sharpness: %.6f" % sharpness)
 
+
+def parse_coordinate_spec(spec):
+    try:
+        start, stop, count = spec.split(':')
+        return float(start), float(stop), int(count)
+    except (TypeError, ValueError):
+        raise ValueError('Improper coordinate format. Try something like -1:1:51')
+
+
+def ensure_dataset_available(dataset, datapath):
+    if dataset == 'cifar10':
+        torchvision.datasets.CIFAR10(root=dataloader.get_relative_path(datapath), train=True, download=True)
+
 def name_surface_file(args, dir_file):
     # skip if surf_file is specified in args
     if args.surf_file:
@@ -98,8 +111,11 @@ def setup_surface_file(args, surf_file, dir_file):
             f.close()
             print ("%s is already set up" % surf_file)
             return
+        f.close()
 
     f = h5py.File(surf_file, 'a')
+    if 'dir_file' in f:
+        del f['dir_file']
     f['dir_file'] = dir_file
 
     # Create the coordinates(resolutions) at which the function is evaluated
@@ -282,13 +298,13 @@ if __name__ == '__main__':
     # Check plotting resolution
     #--------------------------------------------------------------------------
     try:
-        args.xmin, args.xmax, args.xnum = [float(a) for a in args.x.split(':')]
+        args.xmin, args.xmax, args.xnum = parse_coordinate_spec(args.x)
         args.ymin, args.ymax, args.ynum = (None, None, None)
         if args.y:
-            args.ymin, args.ymax, args.ynum = [float(a) for a in args.y.split(':')]
+            args.ymin, args.ymax, args.ynum = parse_coordinate_spec(args.y)
             assert args.ymin and args.ymax and args.ynum, \
             'You specified some arguments for the y axis, but not all'
-    except:
+    except (AssertionError, ValueError):
         raise Exception('Improper format for x- or y-coordinates. Try something like -1:1:51')
 
     #--------------------------------------------------------------------------
@@ -326,8 +342,8 @@ if __name__ == '__main__':
     # Setup dataloader
     #--------------------------------------------------------------------------
     # download CIFAR10 if it does not exit
-    if rank == 0 and args.dataset == 'cifar10':
-        torchvision.datasets.CIFAR10(root=args.dataset + '/data', train=True, download=True)
+    if rank == 0:
+        ensure_dataset_available(args.dataset, args.datapath)
 
     mpi.barrier(comm)
 

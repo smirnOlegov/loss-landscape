@@ -5,6 +5,8 @@
 *.t7
 *.pth
 *.pdf
+data/
+trained_nets/
 cifar10/plots/*.png
 cifar10/plots/*.h5
 cifar10/data/

@@ -11,6 +11,43 @@ import net_plotter
 import plot_surface
 
 
+def test_parse_coordinate_spec_returns_integer_count():
+    xmin, xmax, xnum = plot_surface.parse_coordinate_spec("-1:1:11")
+
+    assert xmin == -1.0
+    assert xmax == 1.0
+    assert xnum == 11
+    assert isinstance(xnum, int)
+
+
+def test_setup_surface_file_reopens_partial_file(tmp_path):
+    surf_file = tmp_path / "partial.h5"
+    with h5py.File(surf_file, "w") as handle:
+        handle["dir_file"] = "old_direction.h5"
+    args = SimpleNamespace(xmin=-1.0, xmax=1.0, xnum=3, y=True, ymin=-2.0, ymax=2.0, ynum=5)
+
+    plot_surface.setup_surface_file(args, str(surf_file), "direction.h5")
+
+    with h5py.File(surf_file, "r") as handle:
+        np.testing.assert_allclose(handle["xcoordinates"][:], np.linspace(-1.0, 1.0, 3))
+        np.testing.assert_allclose(handle["ycoordinates"][:], np.linspace(-2.0, 2.0, 5))
+
+
+def test_ensure_dataset_available_uses_datapath(monkeypatch):
+    calls = []
+    monkeypatch.setattr(plot_surface.dataloader, "get_relative_path", lambda path: "/repo/" + path)
+
+    class FakeCIFAR10:
+        def __init__(self, root, train, download):
+            calls.append((root, train, download))
+
+    monkeypatch.setattr(plot_surface.torchvision.datasets, "CIFAR10", FakeCIFAR10)
+
+    plot_surface.ensure_dataset_available("cifar10", "data")
+
+    assert calls == [("/repo/data", True, True)]
+
+
 def test_crunch_evaluates_surface_points_through_loss_evaluator(tmp_path, monkeypatch):
     surf_file = tmp_path / "surface.h5"
     with h5py.File(surf_file, "w") as handle:

@@ -1,5 +1,6 @@
 from __future__ import print_function
 import os
+import sys
 import random
 import numpy as np
 import argparse
@@ -12,8 +13,11 @@ import torch.nn.functional as F
 import torch.backends.cudnn as cudnn
 import torch.nn.parallel
 
-import model_loader
-import dataloader
+if __package__ is None or __package__ == '':
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from cifar10 import model_loader
+from cifar10 import dataloader
 
 def init_params(net):
     for m in net.modules():
@@ -132,6 +136,16 @@ def name_save_folder(args):
 
     return save_folder
 
+
+def open_log(path):
+    return open(path, 'a', buffering=1)
+
+
+def describe_cuda_devices():
+    if not torch.cuda.is_available():
+        return 'CPU', 0
+    return str(torch.cuda.current_device()), torch.cuda.device_count()
+
 if __name__ == '__main__':
     # Training options
     parser = argparse.ArgumentParser(description='PyTorch CIFAR10 Training')
@@ -168,8 +182,9 @@ if __name__ == '__main__':
     print('\nDecay Rate: %f' % args.lr_decay)
 
     use_cuda = torch.cuda.is_available()
-    print('Current devices: ' + str(torch.cuda.current_device()))
-    print('Device count: ' + str(torch.cuda.device_count()))
+    current_device, device_count = describe_cuda_devices()
+    print('Current devices: ' + current_device)
+    print('Device count: ' + str(device_count))
 
     # Set the seed for reproducing the results
     random.seed(args.rand_seed)
@@ -189,7 +204,7 @@ if __name__ == '__main__':
     if not os.path.exists('trained_nets/' + save_folder):
         os.makedirs('trained_nets/' + save_folder)
 
-    f = open('trained_nets/' + save_folder + '/log.out', 'a', 0)
+    f = open_log('trained_nets/' + save_folder + '/log.out')
 
     trainloader, testloader = dataloader.get_data_loaders(args)
 
