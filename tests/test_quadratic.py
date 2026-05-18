@@ -10,6 +10,7 @@ from loss_landscape.quadratic import (
     Quadratic2D,
     QuadraticFull,
     analyze_surface_file,
+    h1_montecarlo,
     l2_grid,
     l2_montecarlo,
 )
@@ -105,6 +106,25 @@ def test_l2_montecarlo_is_zero_for_exact_full_quadratic_samples():
 
     assert metrics["rmse"] < 1e-6
     assert metrics["relative_rmse"] < 1e-6
+
+
+def test_h1_montecarlo_is_zero_for_exact_full_quadratic_samples():
+    model = nn.Linear(2, 1, bias=False)
+    with torch.no_grad():
+        model.weight.zero_()
+    loader = DataLoader(
+        TensorDataset(torch.tensor([[1.0, 2.0]]), torch.tensor([[0.0]])),
+        batch_size=1,
+        shuffle=False,
+    )
+    evaluator = LossEvaluator(model, loader, nn.MSELoss(), device="cpu")
+    quad = QuadraticFull.fit(evaluator, k=1)
+    samples = np.array([[0.5, -0.25], [1.0, 0.0], [0.0, 0.5]], dtype=float)
+
+    metrics = h1_montecarlo(evaluator, quad, samples)
+
+    assert metrics["h1_rmse"] < 2e-6
+    assert metrics["h1_relative_rmse"] < 2e-6
 
 
 def test_analyze_surface_file_writes_quadratic_outputs(tmp_path):

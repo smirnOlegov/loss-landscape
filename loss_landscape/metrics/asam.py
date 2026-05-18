@@ -35,6 +35,17 @@ def compute_asam_sharpness(evaluator, rho=0.5, adaptive=True):
     return float(perturbed_loss - baseline_loss)
 
 
+def write_asam_sharpness(path, evaluator, rho=0.5, adaptive=True):
+    import h5py
+
+    sharpness = compute_asam_sharpness(evaluator, rho=rho, adaptive=adaptive)
+    with h5py.File(path, "a") as handle:
+        handle.attrs["asam_sharpness"] = sharpness
+        handle.attrs["asam_rho"] = float(rho)
+        handle.attrs["asam_adaptive"] = bool(adaptive)
+    return sharpness
+
+
 def _vector_to_tensors(vector, params):
     loc = 0
     chunks = []

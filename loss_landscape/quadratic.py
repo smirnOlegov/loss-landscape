@@ -125,6 +125,12 @@ class QuadraticFull:
         projections = self.eigvecs.T @ delta
         return float(self.offset + 0.5 * np.sum(self.eigvals * projections**2))
 
+    def gradient(self, theta):
+        theta = np.asarray(theta, dtype=float).ravel()
+        delta = theta - self.theta_star
+        projections = self.eigvecs.T @ delta
+        return self.eigvecs @ (self.eigvals * projections)
+
 
 def l2_grid(values, approximation, dx=1.0, dy=1.0, mask=None):
     values = np.asarray(values, dtype=float)
@@ -194,6 +200,31 @@ def l2_montecarlo(evaluator, quadratic, samples):
         "rmse": rmse,
         "relative_rmse": 0.0 if denom == 0.0 else rmse / denom,
         "linf": float(np.max(np.abs(diff))) if diff.size else 0.0,
+    }
+
+
+def h1_montecarlo(evaluator, quadratic, samples):
+    samples = np.asarray(samples, dtype=float)
+    baseline = _parameter_vector(evaluator)
+    grad_diffs = []
+    grad_norms = []
+    for sample in samples:
+        _set_parameter_vector(evaluator, sample)
+        grad = np.asarray(evaluator.grad(), dtype=float)
+        q_grad = quadratic.gradient(sample)
+        grad_diffs.append(grad - q_grad)
+        grad_norms.append(grad)
+    _set_parameter_vector(evaluator, baseline)
+
+    grad_diffs = np.asarray(grad_diffs, dtype=float)
+    grad_norms = np.asarray(grad_norms, dtype=float)
+    squared = np.sum(grad_diffs**2, axis=1) if grad_diffs.size else np.array([])
+    grad_squared = np.sum(grad_norms**2, axis=1) if grad_norms.size else np.array([])
+    rmse = float(np.sqrt(np.mean(squared))) if squared.size else 0.0
+    denom = float(np.sqrt(np.mean(grad_squared))) if grad_squared.size else 0.0
+    return {
+        "h1_rmse": rmse,
+        "h1_relative_rmse": 0.0 if denom == 0.0 else rmse / denom,
     }
 
 
