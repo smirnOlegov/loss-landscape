@@ -10,6 +10,12 @@ Given a network architecture and its pre-trained parameters, this tool calculate
 The calculation can be done in parallel with multiple GPUs per node, and multiple nodes.
 The random direction(s) and loss surface values are stored in HDF5 (`.h5`) files after they are produced.
 
+## Modernized fork report
+
+This fork adds a modern PyTorch runtime, a centralized `LossEvaluator`, Hessian-vector APIs, ASAM sharpness, PSD quadratic loss approximations, residual metrics, modern model/dataset entry points, Streamlit inspection, and a standalone HTML demo report.
+
+See [doc/modernization_report.md](doc/modernization_report.md) for the project-level explanation: what changed, why it matters, what the diagnostics measure, how to generate the demo, and what has been verified locally.
+
 ## Programmatic API
 
 The modernized API exposes a `LossEvaluator` for loss, gradient, Hessian-vector
