@@ -51,3 +51,45 @@ def test_crunch_evaluates_surface_points_through_loss_evaluator(tmp_path, monkey
     with h5py.File(surf_file, "r") as handle:
         np.testing.assert_allclose(handle["train_loss"][:], np.array([1.25]))
         np.testing.assert_allclose(handle["train_acc"][:], np.array([100.0]))
+
+
+def test_run_post_analysis_writes_requested_metrics(monkeypatch):
+    calls = []
+    args = SimpleNamespace(
+        quadratic=True,
+        asam=True,
+        asam_rho=0.25,
+        asam_nonadaptive=False,
+        loss_name="crossentropy",
+        cuda=False,
+    )
+
+    monkeypatch.setattr(
+        plot_surface,
+        "analyze_surface_file",
+        lambda path, loss_key: calls.append(("quadratic", path, loss_key)) or {"l2": 0.0},
+    )
+    monkeypatch.setattr(
+        plot_surface,
+        "write_asam_sharpness",
+        lambda path, evaluator, rho, adaptive: calls.append(("asam", path, rho, adaptive)) or 0.5,
+    )
+    monkeypatch.setattr(plot_surface, "LossEvaluator", lambda *args, **kwargs: object())
+
+    plot_surface.run_post_analysis("surface.h5", object(), object(), args, rank=0)
+
+    assert calls == [
+        ("quadratic", "surface.h5", "train_loss"),
+        ("asam", "surface.h5", 0.25, True),
+    ]
+
+
+def test_run_post_analysis_skips_workers(monkeypatch):
+    args = SimpleNamespace(quadratic=True, asam=True, asam_rho=0.25, asam_nonadaptive=False)
+    monkeypatch.setattr(
+        plot_surface,
+        "analyze_surface_file",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("rank worker should skip")),
+    )
+
+    plot_surface.run_post_analysis("surface.h5", object(), object(), args, rank=1)

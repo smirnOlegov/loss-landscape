@@ -23,12 +23,35 @@ import model_loader
 import scheduler
 import mpi4pytorch as mpi
 from loss_landscape import LossEvaluator
+from loss_landscape.metrics import write_asam_sharpness
+from loss_landscape.quadratic import analyze_surface_file
 
 
 def get_criterion(loss_name):
     if loss_name == 'mse':
         return nn.MSELoss()
     return nn.CrossEntropyLoss()
+
+
+def run_post_analysis(surf_file, net, dataloader, args, rank=0):
+    if rank != 0:
+        return
+
+    if args.quadratic:
+        metrics = analyze_surface_file(surf_file, loss_key="train_loss")
+        print("Quadratic metrics: %s" % metrics)
+
+    if args.asam:
+        criterion = get_criterion(args.loss_name)
+        device = "cuda" if args.cuda else "cpu"
+        evaluator = LossEvaluator(net, dataloader, criterion, device=device)
+        sharpness = write_asam_sharpness(
+            surf_file,
+            evaluator,
+            rho=args.asam_rho,
+            adaptive=not args.asam_nonadaptive,
+        )
+        print("ASAM sharpness: %.6f" % sharpness)
 
 def name_surface_file(args, dir_file):
     # skip if surf_file is specified in args
@@ -208,6 +231,10 @@ if __name__ == '__main__':
     parser.add_argument('--show', action='store_true', default=False, help='show plotted figures')
     parser.add_argument('--log', action='store_true', default=False, help='use log scale for loss values')
     parser.add_argument('--plot', action='store_true', default=False, help='plot figures after computation')
+    parser.add_argument('--quadratic', action='store_true', default=False, help='fit PSD quadratic surface and store residual metrics in the .h5 file')
+    parser.add_argument('--asam', action='store_true', default=False, help='compute ASAM rho-sharpness and store it in the .h5 file')
+    parser.add_argument('--asam_rho', default=0.5, type=float, help='rho radius for ASAM sharpness')
+    parser.add_argument('--asam_nonadaptive', action='store_true', default=False, help='use non-adaptive SAM sharpness instead of ASAM')
 
     args = parser.parse_args()
 
@@ -293,6 +320,7 @@ if __name__ == '__main__':
     #--------------------------------------------------------------------------
     crunch(surf_file, net, w, s, d, trainloader, 'train_loss', 'train_acc', comm, rank, args)
     # crunch(surf_file, net, w, s, d, testloader, 'test_loss', 'test_acc', comm, rank, args)
+    run_post_analysis(surf_file, net, trainloader, args, rank=rank)
 
     #--------------------------------------------------------------------------
     # Plot figures
