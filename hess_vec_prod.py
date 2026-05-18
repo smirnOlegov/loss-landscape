@@ -22,8 +22,8 @@ def npvec_to_tensorlist(vec, params):
     loc = 0
     rval = []
     for p in params:
-        numel = p.data.numel()
-        rval.append(torch.from_numpy(vec[loc:loc+numel]).view(p.data.shape).float())
+        numel = p.numel()
+        rval.append(torch.from_numpy(vec[loc:loc+numel]).view(p.shape).float())
         loc += numel
     assert loc == vec.size, 'The vector has more elements than the net has parameters'
     return rval
@@ -40,8 +40,8 @@ def gradtensor_to_npvec(net, include_bn=False):
         Returns:
             a concatenated numpy vector containing all gradients
     """
-    filter = lambda p: include_bn or len(p.data.size()) > 1
-    return np.concatenate([p.grad.data.cpu().numpy().ravel() for p in net.parameters() if filter(p)])
+    filter = lambda p: include_bn or len(p.size()) > 1
+    return np.concatenate([p.grad.detach().cpu().numpy().ravel() for p in net.parameters() if filter(p)])
 
 
 ################################################################################
