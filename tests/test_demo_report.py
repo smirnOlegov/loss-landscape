@@ -20,8 +20,10 @@ def test_render_demo_report_writes_metrics_and_figures(tmp_path):
     html = output.read_text()
 
     assert "Demo" in html
-    assert "Measured loss L" in html
-    assert "PSD quadratic approximation q" in html
-    assert "Residual L - q" in html
+    assert "Measured loss L, log-scaled" in html
+    assert "PSD quadratic approximation q, log-scaled" in html
+    assert "Signed residual L - q" in html
+    assert "Relative residual" in html
+    assert "percentile-clipped color ranges" in html
     assert "ASAM rho-sharpness" in html
     assert "Relative L2 residual" in html

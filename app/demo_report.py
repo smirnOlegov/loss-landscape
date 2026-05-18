@@ -26,27 +26,112 @@ def _surface_z(artifact, values_key):
     return values if values.ndim == 2 else values[:, None]
 
 
-def _make_contour(artifact, values_key, title):
+def _finite_percentiles(values, low=2, high=98):
+    finite = np.asarray(values)[np.isfinite(values)]
+    if finite.size == 0:
+        return None, None
+    return np.percentile(finite, [low, high])
+
+
+def _log10_positive(values):
+    values = np.asarray(values, dtype=float)
+    floor = max(float(np.nanmin(values[values > 0])) if np.any(values > 0) else 1e-12, 1e-12)
+    return np.log10(np.clip(values, floor, None))
+
+
+def _relative_residual(artifact):
+    denominator = np.maximum(np.abs(_surface_z(artifact, "loss")), 1e-12)
+    return _surface_z(artifact, "residual") / denominator
+
+
+def _add_center_marker(fig):
+    fig.add_trace(
+        go.Scatter(
+            x=[0.0],
+            y=[0.0],
+            mode="markers",
+            marker={"size": 11, "color": "white", "line": {"color": "black", "width": 2}},
+            name="checkpoint",
+        )
+    )
+
+
+def _make_contour_from_values(artifact, values, title, colorbar_title, colorscale="Viridis", symmetric=False):
     y = artifact["y"] if artifact["y"] is not None else np.array([0.0])
-    return go.Figure(
-        data=go.Contour(
+    z = values if values.ndim == 2 else values[:, None]
+    zmin, zmax = _finite_percentiles(z)
+    if symmetric:
+        span = float(np.nanpercentile(np.abs(z), 98))
+        zmin, zmax = -span, span
+    fig = go.Figure(
+        data=[
+            go.Contour(
             x=artifact["x"],
             y=y,
-            z=_surface_z(artifact, values_key).T,
+            z=z.T,
+            zmin=zmin,
+            zmax=zmax,
             contours_coloring="heatmap",
-            colorbar={"title": values_key},
-        ),
+            colorscale=colorscale,
+            colorbar={"title": colorbar_title},
+            line={"width": 0.8, "color": "rgba(20,20,20,0.35)"},
+        )
+        ],
         layout=go.Layout(title=title, xaxis_title="alpha", yaxis_title="beta", height=430),
+    )
+    _add_center_marker(fig)
+    return fig
+
+
+def _make_contour(artifact, values_key, title):
+    return _make_contour_from_values(artifact, _surface_z(artifact, values_key), title, values_key)
+
+
+def _make_log_loss_contour(artifact, values_key, title):
+    return _make_contour_from_values(
+        artifact,
+        _log10_positive(_surface_z(artifact, values_key)),
+        title,
+        "log10(loss)",
+        colorscale="Turbo",
+    )
+
+
+def _make_residual_contour(artifact):
+    return _make_contour_from_values(
+        artifact,
+        _surface_z(artifact, "residual"),
+        "Signed residual L - q",
+        "L - q",
+        colorscale="RdBu_r",
+        symmetric=True,
+    )
+
+
+def _make_relative_residual_contour(artifact):
+    return _make_contour_from_values(
+        artifact,
+        _relative_residual(artifact),
+        "Relative residual (L - q) / L",
+        "relative residual",
+        colorscale="RdBu_r",
+        symmetric=True,
     )
 
 
 def _make_surface(artifact):
     y = artifact["y"] if artifact["y"] is not None else np.array([0.0])
     return go.Figure(
-        data=go.Surface(x=artifact["x"], y=y, z=_surface_z(artifact, "loss").T),
+        data=go.Surface(
+            x=artifact["x"],
+            y=y,
+            z=_log10_positive(_surface_z(artifact, "loss")).T,
+            colorscale="Turbo",
+            colorbar={"title": "log10(loss)"},
+        ),
         layout=go.Layout(
-            title="Loss landscape: L(theta* + alpha delta + beta eta)",
-            scene={"xaxis_title": "alpha", "yaxis_title": "beta", "zaxis_title": "loss"},
+            title="Log-scaled loss landscape: log10 L(theta* + alpha delta + beta eta)",
+            scene={"xaxis_title": "alpha", "yaxis_title": "beta", "zaxis_title": "log10(loss)"},
             height=520,
         ),
     )
@@ -100,12 +185,13 @@ def render_demo_report(surface_path, output_path, title="Loss Landscape Demo"):
 
     figures = [
         _make_surface(artifact),
-        _make_contour(artifact, "loss", "Measured loss L"),
+        _make_log_loss_contour(artifact, "loss", "Measured loss L, log-scaled"),
     ]
     if artifact["quadratic"] is not None:
-        figures.append(_make_contour(artifact, "quadratic", "PSD quadratic approximation q"))
+        figures.append(_make_log_loss_contour(artifact, "quadratic", "PSD quadratic approximation q, log-scaled"))
     if artifact["residual"] is not None:
-        figures.append(_make_contour(artifact, "residual", "Residual L - q"))
+        figures.append(_make_residual_contour(artifact))
+        figures.append(_make_relative_residual_contour(artifact))
 
     figure_html = "\n".join(
         plot(fig, include_plotlyjs="cdn" if index == 0 else False, output_type="div")
@@ -118,9 +204,10 @@ def render_demo_report(surface_path, output_path, title="Loss Landscape Demo"):
   <meta charset="utf-8">
   <title>{title}</title>
   <style>
-    body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 32px; color: #18202a; }}
+    body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 32px; color: #18202a; background: #fbfcfe; }}
     h1, h2 {{ margin-bottom: 8px; }}
     .summary {{ max-width: 920px; line-height: 1.55; }}
+    .note {{ background: #eef5ff; border-left: 4px solid #2f6fed; padding: 12px 14px; max-width: 920px; }}
     table {{ border-collapse: collapse; margin: 20px 0 32px; min-width: 640px; }}
     th, td {{ border-bottom: 1px solid #d8dee8; padding: 9px 12px; text-align: left; }}
     th {{ background: #f3f6fa; }}
@@ -132,6 +219,7 @@ def render_demo_report(surface_path, output_path, title="Loss Landscape Demo"):
   <div class="summary">
     <p><strong>Artifact:</strong> {surface_path}</p>
     <p>This demo turns a trained checkpoint into a measurable local loss-landscape diagnostic: the raw surface, its PSD quadratic approximation, the residual error, and sharpness metrics live in one artifact.</p>
+    <p class="note">The plots use log-scaled loss and percentile-clipped color ranges because raw loss values span orders of magnitude; this makes the basin structure visible instead of washing the whole plot into one color.</p>
     {_interpretation(artifact)}
   </div>
   <h2>Metrics</h2>
