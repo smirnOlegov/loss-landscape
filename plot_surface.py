@@ -24,7 +24,7 @@ import scheduler
 import mpi4pytorch as mpi
 from loss_landscape import LossEvaluator
 from loss_landscape.metrics import write_asam_sharpness
-from loss_landscape.quadratic import analyze_surface_file
+from loss_landscape.quadratic import analyze_full_quadratic, analyze_surface_file
 
 
 def get_criterion(loss_name):
@@ -41,10 +41,25 @@ def run_post_analysis(surf_file, net, dataloader, args, rank=0):
         metrics = analyze_surface_file(surf_file, loss_key="train_loss")
         print("Quadratic metrics: %s" % metrics)
 
-    if args.asam:
+    evaluator = None
+    if args.quadratic_full or args.asam:
         criterion = get_criterion(args.loss_name)
         device = "cuda" if args.cuda else "cpu"
         evaluator = LossEvaluator(net, dataloader, criterion, device=device)
+
+    if args.quadratic_full:
+        metrics = analyze_full_quadratic(
+            surf_file,
+            evaluator,
+            k=args.quadratic_k,
+            radius=args.mc_radius,
+            n_samples=args.mc_samples,
+            seed=args.mc_seed,
+            h1=args.h1,
+        )
+        print("Full quadratic metrics: %s" % metrics)
+
+    if args.asam:
         sharpness = write_asam_sharpness(
             surf_file,
             evaluator,
@@ -232,6 +247,12 @@ if __name__ == '__main__':
     parser.add_argument('--log', action='store_true', default=False, help='use log scale for loss values')
     parser.add_argument('--plot', action='store_true', default=False, help='plot figures after computation')
     parser.add_argument('--quadratic', action='store_true', default=False, help='fit PSD quadratic surface and store residual metrics in the .h5 file')
+    parser.add_argument('--quadratic_full', action='store_true', default=False, help='fit low-rank full-space PSD quadratic and store Monte Carlo metrics')
+    parser.add_argument('--quadratic_k', default=20, type=int, help='number of Hessian eigenpairs for full-space quadratic approximation')
+    parser.add_argument('--mc_radius', default=1.0, type=float, help='Monte Carlo sampling radius for full-space quadratic error')
+    parser.add_argument('--mc_samples', default=32, type=int, help='number of Monte Carlo samples for full-space quadratic error')
+    parser.add_argument('--mc_seed', default=0, type=int, help='Monte Carlo sampling seed')
+    parser.add_argument('--h1', action='store_true', default=False, help='also compute H1 gradient-error Monte Carlo metric')
     parser.add_argument('--asam', action='store_true', default=False, help='compute ASAM rho-sharpness and store it in the .h5 file')
     parser.add_argument('--asam_rho', default=0.5, type=float, help='rho radius for ASAM sharpness')
     parser.add_argument('--asam_nonadaptive', action='store_true', default=False, help='use non-adaptive SAM sharpness instead of ASAM')

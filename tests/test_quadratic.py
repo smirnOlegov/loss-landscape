@@ -9,6 +9,7 @@ from loss_landscape.core import LossEvaluator
 from loss_landscape.quadratic import (
     Quadratic2D,
     QuadraticFull,
+    analyze_full_quadratic,
     analyze_surface_file,
     h1_montecarlo,
     l2_grid,
@@ -145,3 +146,35 @@ def test_analyze_surface_file_writes_quadratic_outputs(tmp_path):
         np.testing.assert_allclose(handle["Q_grid"][:], Z, atol=1e-10)
         np.testing.assert_allclose(handle["L_minus_Q"][:], np.zeros_like(Z), atol=1e-10)
         assert handle.attrs["quadratic_l2"] < 1e-10
+
+
+def test_analyze_full_quadratic_writes_monte_carlo_metrics(tmp_path):
+    model = nn.Linear(2, 1, bias=False)
+    with torch.no_grad():
+        model.weight.zero_()
+    loader = DataLoader(
+        TensorDataset(torch.tensor([[1.0, 2.0]]), torch.tensor([[0.0]])),
+        batch_size=1,
+        shuffle=False,
+    )
+    evaluator = LossEvaluator(model, loader, nn.MSELoss(), device="cpu")
+    path = tmp_path / "surface.h5"
+    with h5py.File(path, "w"):
+        pass
+
+    metrics = analyze_full_quadratic(
+        str(path),
+        evaluator,
+        k=1,
+        radius=0.1,
+        n_samples=4,
+        seed=0,
+        h1=True,
+    )
+
+    assert metrics["rmse"] < 1e-6
+    assert metrics["h1_rmse"] < 2e-6
+    with h5py.File(path, "r") as handle:
+        assert handle.attrs["full_quadratic_rmse"] < 1e-6
+        assert handle.attrs["full_quadratic_h1_rmse"] < 2e-6
+        assert handle.attrs["full_quadratic_samples"] == 4

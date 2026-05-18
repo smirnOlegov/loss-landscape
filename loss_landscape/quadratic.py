@@ -228,6 +228,49 @@ def h1_montecarlo(evaluator, quadratic, samples):
     }
 
 
+def analyze_full_quadratic(
+    path,
+    evaluator,
+    k=20,
+    radius=1.0,
+    n_samples=32,
+    seed=0,
+    h1=False,
+):
+    import h5py
+
+    quadratic = QuadraticFull.fit(evaluator, k=k)
+    samples = sample_parameter_ball(
+        quadratic.theta_star,
+        radius=radius,
+        n_samples=n_samples,
+        seed=seed,
+    )
+    metrics = l2_montecarlo(evaluator, quadratic, samples)
+    if h1:
+        metrics.update(h1_montecarlo(evaluator, quadratic, samples))
+
+    with h5py.File(path, "a") as handle:
+        for key, value in metrics.items():
+            handle.attrs["full_quadratic_" + key] = value
+        handle.attrs["full_quadratic_k"] = int(k)
+        handle.attrs["full_quadratic_radius"] = float(radius)
+        handle.attrs["full_quadratic_samples"] = int(n_samples)
+        handle.attrs["full_quadratic_seed"] = int(seed)
+    return metrics
+
+
+def sample_parameter_ball(theta_star, radius=1.0, n_samples=32, seed=0):
+    theta_star = np.asarray(theta_star, dtype=float).ravel()
+    rng = np.random.default_rng(seed)
+    directions = rng.normal(size=(n_samples, theta_star.size))
+    norms = np.linalg.norm(directions, axis=1, keepdims=True)
+    norms[norms == 0.0] = 1.0
+    directions = directions / norms
+    radii = rng.random((n_samples, 1)) ** (1.0 / max(theta_star.size, 1))
+    return theta_star + float(radius) * directions * radii
+
+
 def _coordinate_spacing(values):
     values = np.asarray(values, dtype=float)
     if values.size < 2:

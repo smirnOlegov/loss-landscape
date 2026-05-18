@@ -57,6 +57,12 @@ def test_run_post_analysis_writes_requested_metrics(monkeypatch):
     calls = []
     args = SimpleNamespace(
         quadratic=True,
+        quadratic_full=True,
+        quadratic_k=3,
+        mc_radius=0.75,
+        mc_samples=5,
+        mc_seed=7,
+        h1=True,
         asam=True,
         asam_rho=0.25,
         asam_nonadaptive=False,
@@ -74,18 +80,33 @@ def test_run_post_analysis_writes_requested_metrics(monkeypatch):
         "write_asam_sharpness",
         lambda path, evaluator, rho, adaptive: calls.append(("asam", path, rho, adaptive)) or 0.5,
     )
+    monkeypatch.setattr(
+        plot_surface,
+        "analyze_full_quadratic",
+        lambda path, evaluator, k, radius, n_samples, seed, h1: calls.append(
+            ("full", path, k, radius, n_samples, seed, h1)
+        )
+        or {"rmse": 0.0},
+    )
     monkeypatch.setattr(plot_surface, "LossEvaluator", lambda *args, **kwargs: object())
 
     plot_surface.run_post_analysis("surface.h5", object(), object(), args, rank=0)
 
     assert calls == [
         ("quadratic", "surface.h5", "train_loss"),
+        ("full", "surface.h5", 3, 0.75, 5, 7, True),
         ("asam", "surface.h5", 0.25, True),
     ]
 
 
 def test_run_post_analysis_skips_workers(monkeypatch):
-    args = SimpleNamespace(quadratic=True, asam=True, asam_rho=0.25, asam_nonadaptive=False)
+    args = SimpleNamespace(
+        quadratic=True,
+        quadratic_full=True,
+        asam=True,
+        asam_rho=0.25,
+        asam_nonadaptive=False,
+    )
     monkeypatch.setattr(
         plot_surface,
         "analyze_surface_file",
