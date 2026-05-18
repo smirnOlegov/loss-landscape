@@ -7,6 +7,7 @@
 *.pdf
 data/
 trained_nets/
+demo_outputs/
 cifar10/plots/*.png
 cifar10/plots/*.h5
 cifar10/data/
